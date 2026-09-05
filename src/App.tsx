@@ -11,10 +11,32 @@ import { DashboardData, Conversation, Message, Lead, Client, Handoff, SystemSett
 
 export default function App() {
   // Main Data States
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [rawData, setRawData] = useState<DashboardData | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'inbox' | 'schedule' | 'leads' | 'settings'>('overview');
+  const [searchTerm, setSearchTerm] = useState('');
   const [activePhone, setActivePhone] = useState<string>('+13105554421');
   const [loading, setLoading] = useState<boolean>(true);
+
+  // Filtered data based on search term
+  const filteredData = React.useMemo(() => {
+    if (!rawData || !searchTerm) return rawData;
+    const term = searchTerm.toLowerCase();
+
+    return {
+      ...rawData,
+      leads: rawData.leads.filter(l => l.name.toLowerCase().includes(term) || l.phone.includes(term) || l.email?.toLowerCase().includes(term) || l.notes?.toLowerCase().includes(term)),
+      clients: rawData.clients.filter(c => c.name.toLowerCase().includes(term) || c.phone.includes(term) || c.email?.toLowerCase().includes(term) || c.notes?.toLowerCase().includes(term)),
+      messages: rawData.messages.filter(m => m.text.toLowerCase().includes(term)),
+      conversations: rawData.conversations.filter(c => c.participantName.toLowerCase().includes(term) || c.phone.includes(term)),
+      calls: rawData.calls.filter(c => c.transcription?.toLowerCase().includes(term) || c.summary?.toLowerCase().includes(term)),
+      appointments: rawData.appointments.filter(a => a.clientName.toLowerCase().includes(term) || a.clientPhone.includes(term) || a.serviceType.toLowerCase().includes(term) || a.notes?.toLowerCase().includes(term)),
+      agentActions: rawData.agentActions.filter(a => a.description.toLowerCase().includes(term)),
+      reminders: rawData.reminders.filter(r => r.recipientName.toLowerCase().includes(term) || r.recipientPhone.includes(term) || r.message.toLowerCase().includes(term)),
+      handoffs: rawData.handoffs.filter(h => h.leadName.toLowerCase().includes(term) || h.phone.includes(term) || h.notes?.toLowerCase().includes(term)),
+    };
+  }, [rawData, searchTerm]);
+
+  const data = filteredData || rawData;
 
   // Manual Reply states
   const [replyText, setReplyText] = useState<string>('');
@@ -38,23 +60,28 @@ export default function App() {
   const fetchData = async () => {
     try {
       const res = await fetch('/api/db');
-      const dbData: DashboardData = await res.json();
-      setData(dbData);
-      if (!settingsForm) {
-        setSettingsForm(dbData.settings);
+      if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+      const text = await res.text();
+      try {
+        const dbData: DashboardData = JSON.parse(text);
+        setRawData(dbData);
+        if (!settingsForm) {
+          setSettingsForm(dbData.settings);
+        }
+      } catch (e) {
+        console.error('JSON parse error:', e, 'Text content:', text);
       }
     } catch (err) {
       console.error('Error polling database data:', err);
     } finally {
       setLoading(false);
+      setTimeout(fetchData, 3000); // Schedule next fetch
     }
   };
 
-  // Poll data every 3 seconds for a real-time responsive dashboard
+  // Start polling
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 3000);
-    return () => clearInterval(interval);
   }, []);
 
   // Refs to track seen IDs for sound notifications
@@ -343,6 +370,15 @@ export default function App() {
 
         {/* Real-time System Status Bar */}
         <div className="flex flex-wrap items-center gap-4 text-xs font-mono">
+          <div className="relative">
+            <input
+              type="text"
+              placeholder="Search leads, phones, messages..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="bg-slate-950/60 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-xl text-xs w-64 focus:outline-none focus:border-amber-500/50"
+            />
+          </div>
           <div className="flex items-center gap-2 bg-slate-950/60 px-3 py-1.5 rounded-xl border border-slate-800">
             <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
             <span className="text-slate-400">AI AGENT:</span>

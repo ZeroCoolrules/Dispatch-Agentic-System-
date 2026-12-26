@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { DashboardData, Client, PhoneNumber, Lead, Conversation, Message, Call, Appointment, AvailabilitySlot, AgentAction, Reminder, Handoff, SystemSettings } from '../src/types.js';
 
-const DB_DIR = path.join(process.cwd(), 'data');
+const DB_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
 const DB_FILE = path.join(DB_DIR, 'db.json');
 
 // Ensure database directory exists

@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { db } from './server/db.js';
@@ -6,11 +7,40 @@ import { processIncomingSMS, processIncomingCall } from './server/agent.js';
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   // Middleware
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
+
+  // Dashboard login (HTTP Basic, username "admin", password ADMIN_PASSWORD).
+  // Health checks and Twilio webhooks stay open so monitors and Twilio can
+  // reach them. In production the app refuses to serve without a password.
+  const adminPassword = process.env.ADMIN_PASSWORD || '';
+  const isProduction = process.env.NODE_ENV === 'production';
+  const safeEqual = (a: string, b: string) => {
+    const ha = crypto.createHash('sha256').update(a).digest();
+    const hb = crypto.createHash('sha256').update(b).digest();
+    return crypto.timingSafeEqual(ha, hb);
+  };
+  app.use((req, res, next) => {
+    if (req.path === '/api/health' || req.path.startsWith('/api/twilio/')) return next();
+    if (!adminPassword) {
+      if (!isProduction) return next();
+      res.status(503).send('Dashboard locked: set ADMIN_PASSWORD on the server.');
+      return;
+    }
+    const header = req.headers.authorization || '';
+    if (header.startsWith('Basic ')) {
+      const decoded = Buffer.from(header.slice(6), 'base64').toString('utf-8');
+      const sep = decoded.indexOf(':');
+      const user = decoded.slice(0, sep);
+      const pass = decoded.slice(sep + 1);
+      if (sep > 0 && safeEqual(user, 'admin') && safeEqual(pass, adminPassword)) return next();
+    }
+    res.set('WWW-Authenticate', 'Basic realm="Dispatch", charset="UTF-8"');
+    res.status(401).send('Login required.');
+  });
 
   // API Routes - Always FIRST
   app.get('/api/health', (req, res) => {
